@@ -495,11 +495,8 @@ function assert_applicable(p::FFTWPlan{T,K,inplace}, X::StridedArray{T}, Y::Stri
     elseif alignment_of(Y) != p.oalign && p.flags & UNALIGNED == 0
         throw(ArgumentError("FFTW plan applied to output with wrong memory alignment"))
     elseif inplace != (pointer(X) == pointer(Y))
-        throw(ArgumentError(string("FFTW ",
-                                   inplace ? "in-place" : "out-of-place",
-                                   " plan applied to ",
-                                   inplace ? "out-of-place" : "in-place",
-                                   " data")))
+        throw(ArgumentError(inplace ? "FFTW in-place plan applied to out-of-place data" :
+                                      "FFTW out-of-place plan applied to in-place data"))
     end
 end
 

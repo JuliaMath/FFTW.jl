@@ -480,6 +480,26 @@ if fftw_provider == "fftw"
             @test psXdct![i] ≈ true_Xdct[i]
         end
     end
+
+    @testset "DCT plans over several dimensions" begin
+        X = rand(5, 4, 3)
+        # the plan type follows from the argument types, whatever the region
+        for region in (2, (1, 3), 1:3, [1, 3])
+            @inferred plan_dct(X, region)
+            @inferred plan_idct(X, region)
+        end
+        @inferred dct(X)
+        @inferred idct(X)
+        Y = dct(dct(dct(X, 1), 2), 3)
+        @test dct(X) ≈ Y
+        @test dct(X) == dct(X, 1:3) == dct(X, (1, 2, 3)) == dct(X, [1, 2, 3])
+        @test idct(Y) ≈ X
+        p = plan_dct(X, [1, 3])
+        @test p * X ≈ dct(dct(X, 1), 3)
+        @test inv(p) * (p * X) ≈ X
+        Z = copy(X); plan_dct!(Z, (2, 3)) * Z
+        @test Z ≈ dct(dct(X, 2), 3)
+    end
 end # fftw_provider == "fftw"
 
 @testset "UNALIGNED flag" begin
