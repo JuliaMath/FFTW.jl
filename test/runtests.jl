@@ -561,6 +561,12 @@ end
     @test FFTW.get_num_threads() == 2 # Unchanged
 end
 
+@testset "plans applied to the wrong kind of data" begin
+    x = rand(ComplexF64, 8)
+    @test_throws ArgumentError("FFTW out-of-place plan applied to in-place data") mul!(x, plan_fft(x), x)
+    @test_throws ArgumentError("FFTW in-place plan applied to out-of-place data") mul!(similar(x), plan_fft!(copy(x)), x)
+end
+
 @testset "type-inference in r2r plans" begin
     # Compare with definition
     function testr2r(::Type{T}) where {T}
