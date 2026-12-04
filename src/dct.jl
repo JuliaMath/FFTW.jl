@@ -77,12 +77,11 @@ function idct! end
 
 mutable struct DCTPlan{T<:fftwNumber,K,inplace,G,R<:r2rFFTWPlan{T}} <: Plan{T}
     plan::R
-    r::Vector{UnitRange{Int}} # array of indices for rescaling
     nrm::Float64 # normalization factor
     region::G # dimensions being transformed
     pinv::DCTPlan{T}
-    DCTPlan{T,K,inplace}(plan::R,r,nrm,region::G) where {T<:fftwNumber,K,inplace,G,R<:r2rFFTWPlan{T}} =
-        new{T,K,inplace,G,R}(plan,r,nrm,region)
+    DCTPlan{T,K,inplace}(plan::R,nrm,region::G) where {T<:fftwNumber,K,inplace,G,R<:r2rFFTWPlan{T}} =
+        new{T,K,inplace,G,R}(plan,nrm,region)
 end
 
 size(p::DCTPlan) = size(p.plan)
@@ -98,12 +97,17 @@ for (pf, pfr, K, inplace) in ((:plan_dct, :plan_r2r, REDFT10, false),
                               (:plan_idct, :plan_r2r, REDFT01, false),
                               (:plan_idct!, :plan_r2r!, REDFT01, true))
     @eval function $pf(X::StridedArray{T}, region; kws...) where T<:fftwNumber
-        r = [1:n for n in size(X)]
         nrm = sqrt(0.5^length(region) * normalization(X,region))
-        DCTPlan{T,$K,$inplace}($pfr(X, $K, region; kws...), r, nrm,
-                               ntuple(i -> Int(region[i]), length(region)))
+        DCTPlan{T,$K,$inplace}($pfr(X, $K, region; kws...), nrm, dctregion(region))
     end
 end
+
+# A copy of the dimensions whose type follows from the type of the argument, not
+# from its length, so that a plan's type is known from the argument types.
+dctregion(region::Integer) = (Int(region),)
+dctregion(region::Tuple{Vararg{Integer}}) = map(Int, region)
+dctregion(region::AbstractUnitRange{<:Integer}) = UnitRange{Int}(region)
+dctregion(region) = Int[d for d in region]
 
 function plan_inv(p::DCTPlan{T,K,inplace}) where {T,K,inplace}
     X = Array{T}(undef, p.plan.sz)
@@ -111,7 +115,7 @@ function plan_inv(p::DCTPlan{T,K,inplace}) where {T,K,inplace}
     DCTPlan{T,iK,inplace}(inplace ?
                           plan_r2r!(X, iK, p.region, flags=p.plan.flags) :
                           plan_r2r(X, iK, p.region, flags=p.plan.flags),
-                          p.r, p.nrm, p.region)
+                          p.nrm, p.region)
 end
 
 for f in (:dct, :dct!, :idct, :idct!)
@@ -128,18 +132,17 @@ end
 
 const sqrthalf = sqrt(0.5)
 const sqrt2 = sqrt(2.0)
-const onerange = 1:1
+
+# the first slice along dimension d, as a view whose type does not depend on d
+firstslice(x::AbstractArray{<:Any,N}, d) where {N} =
+    view(x, ntuple(k -> k == d ? (1:1) : (1:size(x, k)), Val(N))...)
 
 function mul!(y::StridedArray{T}, p::DCTPlan{T,REDFT10}, x::StridedArray{T}) where T
     assert_applicable(p.plan, x, y)
     unsafe_execute!(p.plan, x, y)
     rmul!(y, p.nrm)
-    r = p.r
     for d in p.region
-        oldr = r[d]
-        r[d] = onerange
-        y[r...] *= sqrthalf
-        r[d] = oldr
+        firstslice(y, d) .*= sqrthalf
     end
     return y
 end
@@ -148,12 +151,8 @@ end
 function mul!(y::StridedArray{T}, p::DCTPlan{T,REDFT01}, x::StridedArray{T}) where T
     assert_applicable(p.plan, x, y)
     rmul!(x, p.nrm)
-    r = p.r
     for d in p.region
-        oldr = r[d]
-        r[d] = onerange
-        x[r...] *= sqrt2
-        r[d] = oldr
+        firstslice(x, d) .*= sqrt2
     end
     unsafe_execute!(p.plan, x, y)
     return y

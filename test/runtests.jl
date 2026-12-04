@@ -480,6 +480,26 @@ if fftw_provider == "fftw"
             @test psXdct![i] ≈ true_Xdct[i]
         end
     end
+
+    @testset "DCT plans over several dimensions" begin
+        X = rand(5, 4, 3)
+        # the plan type follows from the argument types, whatever the region
+        for region in (2, (1, 3), 1:3, [1, 3])
+            @inferred plan_dct(X, region)
+            @inferred plan_idct(X, region)
+        end
+        @inferred dct(X)
+        @inferred idct(X)
+        Y = dct(dct(dct(X, 1), 2), 3)
+        @test dct(X) ≈ Y
+        @test dct(X) == dct(X, 1:3) == dct(X, (1, 2, 3)) == dct(X, [1, 2, 3])
+        @test idct(Y) ≈ X
+        p = plan_dct(X, [1, 3])
+        @test p * X ≈ dct(dct(X, 1), 3)
+        @test inv(p) * (p * X) ≈ X
+        Z = copy(X); plan_dct!(Z, (2, 3)) * Z
+        @test Z ≈ dct(dct(X, 2), 3)
+    end
 end # fftw_provider == "fftw"
 
 @testset "UNALIGNED flag" begin
@@ -539,6 +559,12 @@ end
         plan_rfft(m4, 1)
     end
     @test FFTW.get_num_threads() == 2 # Unchanged
+end
+
+@testset "plans applied to the wrong kind of data" begin
+    x = rand(ComplexF64, 8)
+    @test_throws ArgumentError("FFTW out-of-place plan applied to in-place data") mul!(x, plan_fft(x), x)
+    @test_throws ArgumentError("FFTW in-place plan applied to out-of-place data") mul!(similar(x), plan_fft!(copy(x)), x)
 end
 
 @testset "type-inference in r2r plans" begin
